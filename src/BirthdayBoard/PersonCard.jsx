@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import GiftPlans from './GiftPlans.jsx'
+import { authHeaders } from '../zugang.js'
 
-function PersonCard({ person, currentUser }) {
+function PersonCard({ person, zugang }) {
   const [gifts, setGifts] = useState(person.presents ?? [])
   const [isGiftPlansOpen, setIsGiftPlansOpen] = useState(false)
   const base = `/geschenkIdee/${person.id}/presents`
@@ -11,8 +12,8 @@ function PersonCard({ person, currentUser }) {
     if (!name) return
     const res = await fetch(base, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: currentUser.id, name }),
+      headers: authHeaders(zugang),
+      body: JSON.stringify({ name }),
     })
     if (!res.ok) return
     const newGift = await res.json()
@@ -20,7 +21,7 @@ function PersonCard({ person, currentUser }) {
   }
 
   async function removeGift(giftId) {
-    const res = await fetch(`${base}/${giftId}?userId=${currentUser.id}`, { method: 'DELETE' })
+    const res = await fetch(`${base}/${giftId}`, { method: 'DELETE', headers: authHeaders(zugang, false) })
     if (!res.ok) return
     setGifts((current) => current.filter((g) => g.id !== giftId))
   }
@@ -28,8 +29,7 @@ function PersonCard({ person, currentUser }) {
   async function toggleLike(giftId) {
     const res = await fetch(`${base}/${giftId}/like`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: currentUser.id }),
+      headers: authHeaders(zugang),
     })
     if (!res.ok) return
     const { liked, likes } = await res.json()

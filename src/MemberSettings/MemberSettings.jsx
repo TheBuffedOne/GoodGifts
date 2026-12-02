@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import AddMemberForm from './AddMemberForm.jsx'
 import MemberRow from './MemberRow.jsx'
+import { authHeaders } from '../zugang.js'
 
 function createUsername(name) {
   return name
@@ -12,7 +13,7 @@ function createUsername(name) {
     .replace(/\s+/g, '.')
 }
 
-function MemberSettings({ accountName, onOpenMySettings }) {
+function MemberSettings({ accountName, zugang, onOpenMySettings }) {
   const [members, setMembers] = useState([])
   const [editingMemberId, setEditingMemberId] = useState(null)
   const [error, setError] = useState('')
@@ -27,14 +28,14 @@ function MemberSettings({ accountName, onOpenMySettings }) {
   const friendMembers = members.filter((member) => member.name !== accountName)
 
   async function createMember(member) {
-    const res = await fetch('/api/members', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(member) })
+    const res = await fetch('/api/members', { method: 'POST', headers: authHeaders(zugang), body: JSON.stringify(member) })
     const data = await res.json()
     if (!res.ok) { setError(data.error); return }
     setMembers((current) => [...current, data]); setError('')
   }
 
   async function updateMember(updatedMember) {
-    const res = await fetch(`/api/members/${updatedMember.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updatedMember) })
+    const res = await fetch(`/api/members/${updatedMember.id}`, { method: 'PATCH', headers: authHeaders(zugang), body: JSON.stringify(updatedMember) })
     const data = await res.json()
     if (!res.ok) { setError(data.error); return }
     setMembers((current) => current.map((member) => member.id === data.id ? data : member)); setError('')
@@ -42,7 +43,7 @@ function MemberSettings({ accountName, onOpenMySettings }) {
   }
 
   async function removeMember(memberId) {
-    const res = await fetch(`/api/members/${memberId}`, { method: 'DELETE' })
+    const res = await fetch(`/api/members/${memberId}`, { method: 'DELETE', headers: authHeaders(zugang, false) })
     if (!res.ok) { const data = await res.json(); setError(data.error); return }
     setMembers((current) => current.filter((member) => member.id !== memberId)); setError('')
     setEditingMemberId(null)

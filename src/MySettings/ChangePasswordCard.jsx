@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import { authHeaders, benutzerAusZugang, erstelleZugang } from '../zugang.js'
 
 const MIN_LENGTH = 8
 
-function ChangePasswordCard({ userId }) {
+function ChangePasswordCard({ userId, zugang, onZugangChange }) {
     const [form, setForm] = useState({ current: '', next: '', confirm: '' })
     const [errors, setErrors] = useState({})
     const [success, setSuccess] = useState(false)
@@ -30,11 +31,13 @@ function ChangePasswordCard({ userId }) {
 
         try {
             const response = await fetch(`/api/members/${userId}/password`, {
-                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                method: 'PATCH', headers: authHeaders(zugang),
                 body: JSON.stringify({ currentPassword: form.current, newPassword: form.next }),
             })
             const result = await response.json()
             if (!response.ok) { setErrors({ current: result.error }); return }
+            // Der alte Zugang ist nach der Änderung ungültig – mit dem neuen Passwort ersetzen
+            onZugangChange?.(erstelleZugang(benutzerAusZugang(zugang), form.next))
         } catch {
             setErrors({ current: 'Server nicht erreichbar.' })
             return

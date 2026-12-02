@@ -17,7 +17,7 @@ function daysUntilNextBirthday(birthday, today = new Date()) {
   return Math.round((next - start) / 86_400_000)
 }
 
-function BirthdayBoard({ account }) {
+function BirthdayBoard({ account, zugang }) {
   const [peopleData, setPeopleData] = useState([])
   const currentUser = account
   const accountName = account?.name
@@ -51,7 +51,7 @@ function BirthdayBoard({ account }) {
               <PersonCard
                   key={`${person.id}-${currentUser.id}`}
                   person={person}
-                  currentUser={currentUser}
+                  zugang={zugang}
               />
           ))}
         </div>

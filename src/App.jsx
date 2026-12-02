@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import BirthdayBoard from './BirthdayBoard/BirthdayBoard.jsx'
 import MySettings from './MySettings/MySettings.jsx'
 import MemberSettings from './MemberSettings/MemberSettings.jsx'
+import { erstelleZugang, leseZugang, loescheZugang, speichereZugang } from './zugang.js'
 
 const navigationItems = [
   { id: 'birthday', label: 'Birthday board', icon: 'cake.svg' },
@@ -14,6 +15,8 @@ const navigationItems = [
 function App() {
   const [activeView, setActiveView] = useState('login')
   const [account, setAccount] = useState(null)
+  // Basic-Auth-Header; Anfangswert aus dem Cookie, damit nach dem Neuladen keine erneute Anmeldung nötig ist
+  const [zugang, setZugang] = useState(leseZugang)
   const accountName = account?.name ?? 'Unknown'
   const [loginNameError, setLoginNameError] = useState('')
   const [loginPasswordError, setLoginPasswordError] = useState('')
@@ -26,27 +29,57 @@ function App() {
     return !item || isItemVisible(item)
   }
 
+  const uebernehmeZugang = (neuerZugang) => {
+    speichereZugang(neuerZugang)
+    setZugang(neuerZugang)
+  }
+
+  // Gespeicherten Zugang beim Start prüfen und das Benutzerkonto laden
+  useEffect(() => {
+    if (!zugang || account) return
+    let abgebrochen = false
+    fetch('/api/login', { method: 'POST', headers: { Authorization: zugang } })
+      .then(async (response) => {
+        if (abgebrochen) return
+        if (!response.ok) {
+          loescheZugang()
+          setZugang(null)
+          return
+        }
+        setAccount(await response.json())
+        setActiveView('birthday')
+      })
+      .catch(() => {})
+    return () => { abgebrochen = true }
+  }, [zugang, account])
+
   const handleLogin = async (event) => {
     event.preventDefault()
     const username = new FormData(event.currentTarget).get('username')
     const password = new FormData(event.currentTarget).get('password')
     const name = typeof username === 'string' ? username.trim() : ''
-    if (!name) {
+    if (!name || typeof password !== 'string') {
       return
     }
+    if (name.includes(':')) {
+      setLoginNameError('Der Benutzername darf keinen Doppelpunkt enthalten.')
+      return
+    }
+    const neuerZugang = erstelleZugang(name, password)
     try {
       const response = await fetch('/api/login', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: name, password }),
+        method: 'POST',
+        headers: { Authorization: neuerZugang },
       })
-      const result = await response.json()
       if (!response.ok) {
         setLoginNameError('')
-        setLoginPasswordError(result.error ?? 'Anmeldung fehlgeschlagen.')
+        setLoginPasswordError('Benutzername oder Passwort ist falsch.')
         return
       }
+      const result = await response.json()
       setLoginNameError('')
       setLoginPasswordError('')
+      uebernehmeZugang(neuerZugang)
       setAccount(result)
       setActiveView('birthday')
     } catch {
@@ -55,6 +88,8 @@ function App() {
   }
 
   const handleLogout = () => {
+    loescheZugang()
+    setZugang(null)
     setAccount(null)
     setActiveView('login')
   }
@@ -118,11 +153,11 @@ function App() {
 
       <main className="main-screen">
         {activeView === 'birthday' ? (
-          <BirthdayBoard account={account} />
+          <BirthdayBoard account={account} zugang={zugang} />
         ) : activeView === 'my-settings' ? (
-          <MySettings account={account} />
+          <MySettings account={account} zugang={zugang} onZugangChange={uebernehmeZugang} />
         ) : activeView === 'member-settings' && canOpenView('member-settings') ? (
-            <MemberSettings accountName={accountName} onOpenMySettings={() => setActiveView('my-settings')} />
+            <MemberSettings accountName={accountName} zugang={zugang} onOpenMySettings={() => setActiveView('my-settings')} />
         ) : activeView === 'login' ? (
           <form className="login-window" onSubmit={handleLogin}>
             <h1>User Login</h1>

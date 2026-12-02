@@ -3,6 +3,7 @@ import PreferencesCard from './PreferencesCard.jsx'
 import ProfileCard from './ProfileCard.jsx'
 import {MONTH_NAMES_EN} from '../FixData/months.js'
 import ChangePasswordCard from './ChangePasswordCard.jsx'
+import {authHeaders} from '../zugang.js'
 
 function createInitialSettings(account) {
     const [day, germanMonth] = (account?.birthday ?? '24. Juni').replace('.', '').split(' ')
@@ -17,7 +18,7 @@ function createInitialSettings(account) {
     }
 }
 
-function MySettings({account}) {
+function MySettings({account, zugang, onZugangChange}) {
     const [settings, setSettings] = useState(() => createInitialSettings(account))
     const [savedSettings, setSavedSettings] = useState(() => createInitialSettings(account))
     const [activeTab, setActiveTab] = useState('profile')
@@ -37,7 +38,7 @@ function MySettings({account}) {
     async function saveSettings() {
         const monthNames = { January: 'Januar', February: 'Februar', March: 'Maerz', April: 'April', May: 'Mai', June: 'Juni', July: 'Juli', August: 'August', September: 'September', October: 'Oktober', November: 'November', December: 'Dezember' }
         const payload = { ...settings, birthday: `${settings.day}. ${monthNames[settings.month] ?? 'Juni'}` }
-        const response = await fetch(`/api/members/${account.id}/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+        const response = await fetch(`/api/members/${account.id}/profile`, { method: 'PATCH', headers: authHeaders(zugang), body: JSON.stringify(payload) })
         const result = await response.json()
         if (!response.ok) { setStatus(result.error ?? 'Speichern fehlgeschlagen.'); return }
         setSavedSettings({...settings, noGos: [...settings.noGos]}); setStatus('Changes saved.')
@@ -103,7 +104,7 @@ function MySettings({account}) {
 
             {activeTab === 'password' && (
                 <div className="settings-panel" id="password-panel" role="tabpanel" aria-labelledby="password-tab">
-                    <ChangePasswordCard userId={account.id}/>
+                    <ChangePasswordCard userId={account.id} zugang={zugang} onZugangChange={onZugangChange}/>
                 </div>
             )}
         </section>

@@ -18,13 +18,34 @@ import { initDb, client } from './db.js';
 const app = express();
 app.use(express.json());
 
-// Zugangsdaten für die Übung. Im Betrieb gehören sie nicht in den Code.
-const BENUTZER = "max.mustermann";
-const PASSWORT = "test1234";
+// Middleware für HTTP-Basic-Authentifizierung.
+// Der Client sendet "Authorization: Basic <base64(benutzer:passwort)>".
+// Die Zugangsdaten werden gegen die Mitglieder in der Datenbank geprüft.
+async function anmeldungPruefen(req, res, next) {
+    const header = req.get('Authorization') || '';
+    if (!header.startsWith('Basic ')) {
+        res.status(401).json({ error: 'Anmeldung erforderlich' });
+        return;
+    }
+    const anmeldedaten = Buffer.from(header.slice('Basic '.length), 'base64').toString('utf8');
+    const trenner = anmeldedaten.indexOf(':');
+    const benutzer = trenner >= 0 ? anmeldedaten.slice(0, trenner) : '';
+    const passwort = trenner >= 0 ? anmeldedaten.slice(trenner + 1) : '';
+    try {
+        req.benutzer = await authenticate(benutzer, passwort);
+    } catch (error) {
+        if (error instanceof ServiceError) {
+            res.status(401).json({ error: 'Anmeldung erforderlich' });
+            return;
+        }
+        throw error;
+    }
+    next();
+}
 
-// login
-app.post('/api/login', async (req, res) => {
-    res.json(await authenticate(req.body?.username, req.body?.password));
+// Anmelden: prüft die Zugangsdaten aus dem Header und liefert das Benutzerkonto
+app.post('/api/login', anmeldungPruefen, (req, res) => {
+    res.json(req.benutzer);
 });
 
 // Mitglieder
@@ -32,26 +53,26 @@ app.get('/api/members', async (_req, res) => {
     res.json(await listMembers());
 });
 
-app.post('/api/members', async (req, res) => {
+app.post('/api/members', anmeldungPruefen, async (req, res) => {
     res.status(201).json(await createMember(req.body));
 });
 
-app.patch('/api/members/:id', async (req, res) => {
+app.patch('/api/members/:id', anmeldungPruefen, async (req, res) => {
     res.json(await updateMember(req.params.id, req.body));
 });
 
-app.delete('/api/members/:id', async (req, res) => {
+app.delete('/api/members/:id', anmeldungPruefen, async (req, res) => {
     await deleteMember(req.params.id);
     res.status(204).end();
 });
 
 // Profil speichern
-app.patch('/api/members/:id/profile', async (req, res) => {
+app.patch('/api/members/:id/profile', anmeldungPruefen, async (req, res) => {
     res.json(await updateProfile(req.params.id, req.body));
 });
 
 // Passwort ändern
-app.patch('/api/members/:id/password', async (req, res) => {
+app.patch('/api/members/:id/password', anmeldungPruefen, async (req, res) => {
     res.json(await changePassword(req.params.id, req.body));
 });
 
@@ -60,17 +81,17 @@ app.get('/geschenkIdee/', async (req, res) => {
     res.json(await listBirthdayPeople(req.query.userId));
 });
 
-app.post('/geschenkIdee/:personId/presents', async (req, res) => {
-    res.status(201).json(await addGift(req.params.personId, req.body?.userId, req.body?.name));
+app.post('/geschenkIdee/:personId/presents', anmeldungPruefen, async (req, res) => {
+    res.status(201).json(await addGift(req.params.personId, req.benutzer.id, req.body?.name));
 });
 
-app.delete('/geschenkIdee/:personId/presents/:giftId', async (req, res) => {
-    await deleteGift(req.params.personId, req.params.giftId, req.query.userId);
+app.delete('/geschenkIdee/:personId/presents/:giftId', anmeldungPruefen, async (req, res) => {
+    await deleteGift(req.params.personId, req.params.giftId, req.benutzer.id);
     res.status(204).end();
 });
 
-app.post('/geschenkIdee/:personId/presents/:giftId/like', async (req, res) => {
-    res.json(await toggleGiftLike(req.params.personId, req.params.giftId, req.body?.userId));
+app.post('/geschenkIdee/:personId/presents/:giftId/like', anmeldungPruefen, async (req, res) => {
+    res.json(await toggleGiftLike(req.params.personId, req.params.giftId, req.benutzer.id));
 });
 
 app.use((error, _req, res, next) => {

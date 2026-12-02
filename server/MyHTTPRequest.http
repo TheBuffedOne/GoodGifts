@@ -1,4 +1,6 @@
 @baseUrl = http://localhost:3001
+# Basic-Auth für abgesicherte Endpunkte (POST/PATCH/DELETE)
+@auth = Basic admin admin
 
 ### Mitglieder abrufen (GET im Browser: http://localhost:3001/api/members)
 GET {{baseUrl}}/api/members
@@ -10,15 +12,14 @@ Accept: application/json
 
 ### Login erfolgreich
 POST {{baseUrl}}/api/login
-Content-Type: application/json
+Authorization: {{auth}}
 
-{
-  "username": "admin",
-  "password": "admin"
-}
+### Login ohne Zugangsdaten (erwartet: 401)
+POST {{baseUrl}}/api/login
 
 ### Mitglied erfolgreich anlegen (legt einen temporären Testdatensatz an)
 POST {{baseUrl}}/api/members
+Authorization: {{auth}}
 Content-Type: application/json
 
 {
@@ -31,6 +32,7 @@ Content-Type: application/json
 
 ### Mitglied bearbeiten (nach erfolgreichem Anlegen ausführen)
 PATCH {{baseUrl}}/api/members/{{testMemberId}}
+Authorization: {{auth}}
 Content-Type: application/json
 
 {
@@ -41,6 +43,7 @@ Content-Type: application/json
 
 ### Ungültige Eingabe: erforderliche Felder fehlen (erwartet: 400)
 POST {{baseUrl}}/api/members
+Authorization: {{auth}}
 Content-Type: application/json
 
 {
@@ -49,6 +52,7 @@ Content-Type: application/json
 
 ### Unbekannte ID bearbeiten (erwartet: 404)
 PATCH {{baseUrl}}/api/members/999999
+Authorization: {{auth}}
 Content-Type: application/json
 
 {
@@ -57,6 +61,8 @@ Content-Type: application/json
 
 ### Mitglied löschen (räumt den oben angelegten Testdatensatz auf)
 DELETE {{baseUrl}}/api/members/{{testMemberId}}
+Authorization: {{auth}}
 
 ### Unbekannte ID löschen (erwartet: 404)
 DELETE {{baseUrl}}/api/members/999999
+Authorization: {{auth}}
