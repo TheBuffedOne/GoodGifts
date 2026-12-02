@@ -13,98 +13,85 @@ import {
     deleteGift,
     toggleGiftLike,
 } from './service.js';
+import { initDb, client } from './db.js';
 
 const app = express();
 app.use(express.json());
 
+// Zugangsdaten für die Übung. Im Betrieb gehören sie nicht in den Code.
+const BENUTZER = "max.mustermann";
+const PASSWORT = "test1234";
+
 // login
-app.post('/api/login', (req, res, next) => {
-    try {
-        res.json(authenticate(req.body.username, req.body.password));
-    } catch (error) {
-        next(error);
-    }
+app.post('/api/login', async (req, res) => {
+    res.json(await authenticate(req.body?.username, req.body?.password));
 });
 
-app.get('/api/members', (_req, res) => res.json(listMembers()));
-
-app.post('/api/members', (req, res, next) => {
-    try {
-        res.status(201).json(createMember(req.body));
-    } catch (error) {
-        next(error);
-    }
+// Mitglieder
+app.get('/api/members', async (_req, res) => {
+    res.json(await listMembers());
 });
 
-
-app.patch('/api/members/:id', (req, res, next) => {
-    try {
-        res.json(updateMember(req.params.id, req.body));
-    } catch (error) {
-        next(error);
-    }
+app.post('/api/members', async (req, res) => {
+    res.status(201).json(await createMember(req.body));
 });
 
-// del member
-app.delete('/api/members/:id', (req, res, next) => {
-    try {
-        deleteMember(req.params.id);
-        res.status(204).end();
-    } catch (error) {
-        next(error);
-    }
+app.patch('/api/members/:id', async (req, res) => {
+    res.json(await updateMember(req.params.id, req.body));
 });
 
-// save provile
-app.patch('/api/members/:id/profile', (req, res, next) => {
-    try {
-        res.json(updateProfile(req.params.id, req.body));
-    } catch (error) {
-        next(error);
-    }
+app.delete('/api/members/:id', async (req, res) => {
+    await deleteMember(req.params.id);
+    res.status(204).end();
 });
 
-// change password
-app.patch('/api/members/:id/password', (req, res, next) => {
-    try {
-        res.json(changePassword(req.params.id, req.body));
-    } catch (error) {
-        next(error);
-    }
+// Profil speichern
+app.patch('/api/members/:id/profile', async (req, res) => {
+    res.json(await updateProfile(req.params.id, req.body));
 });
 
-app.get('/geschenkIdee/', (req, res) => res.json(listBirthdayPeople(req.query.userId)));
-
-app.post('/geschenkIdee/:personId/presents', (req, res, next) => {
-    try {
-        res.status(201).json(addGift(req.params.personId, req.body.userId, req.body.name));
-    } catch (error) {
-        next(error);
-    }
+// Passwort ändern
+app.patch('/api/members/:id/password', async (req, res) => {
+    res.json(await changePassword(req.params.id, req.body));
 });
 
-app.delete('/geschenkIdee/:personId/presents/:giftId', (req, res, next) => {
-    try {
-        deleteGift(req.params.personId, req.params.giftId, req.query.userId);
-        res.status(204).end();
-    } catch (error) {
-        next(error);
-    }
+// Geschenkideen
+app.get('/geschenkIdee/', async (req, res) => {
+    res.json(await listBirthdayPeople(req.query.userId));
 });
 
-app.post('/geschenkIdee/:personId/presents/:giftId/like', (req, res, next) => {
-    try {
-        res.json(toggleGiftLike(req.params.personId, req.params.giftId, req.body.userId));
-    } catch (error) {
-        next(error);
-    }
+app.post('/geschenkIdee/:personId/presents', async (req, res) => {
+    res.status(201).json(await addGift(req.params.personId, req.body?.userId, req.body?.name));
+});
+
+app.delete('/geschenkIdee/:personId/presents/:giftId', async (req, res) => {
+    await deleteGift(req.params.personId, req.params.giftId, req.query.userId);
+    res.status(204).end();
+});
+
+app.post('/geschenkIdee/:personId/presents/:giftId/like', async (req, res) => {
+    res.json(await toggleGiftLike(req.params.personId, req.params.giftId, req.body?.userId));
 });
 
 app.use((error, _req, res, next) => {
-    if (error instanceof ServiceError) return res.status(error.status).json({error: error.message});
-    return next(error);
+    if (res.headersSent) return next(error);
+    if (error instanceof ServiceError) return res.status(error.status).json({ error: error.message });
+    console.error(error);
+    return res.status(500).json({ error: 'Interner Serverfehler' });
 });
 
-app.listen(3001, () => {
-    console.log('Server läuft unter http://localhost:3001');
+try {
+    await initDb();
+    app.listen(3001, () => {
+        console.log('Server läuft unter http://localhost:3001');
+    });
+} catch (error) {
+    console.error('MongoDB-Verbindung fehlgeschlagen:', error.message);
+    await client.close();
+    process.exit(1);
+}
+
+process.on('SIGINT', async () => {
+    await client.close();
+    process.exit(0);
 });

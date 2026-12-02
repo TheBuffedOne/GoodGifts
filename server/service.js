@@ -1,14 +1,4 @@
-import { people } from '../src/FixData/people.js';
-
-let nextGiftId = 1;
-people.forEach((person) => {
-    person.presents = (person.presents ?? []).map((gift) => ({
-        id: nextGiftId++,
-        gift: gift.gift,
-        likedBy: [],
-        addedBy: null,
-    }));
-});
+import { members, gifts, nextId, toUsername, CI } from './db.js';
 
 export class ServiceError extends Error {
     constructor(status, message) {
@@ -17,147 +7,192 @@ export class ServiceError extends Error {
     }
 }
 
-export function findUser(id) {
-    return people.find((person) => person.id === Number(id));
+const hidden = { projection: { _id: 0 } };
+
+export async function findUser(id) {
+    const numericId = Number(id);
+    if (!Number.isFinite(numericId)) return null;
+    return members.findOne({ id: numericId }, hidden);
 }
 
 export function publicUser(user) {
     const safeUser = { ...user };
+    delete safeUser._id;
     delete safeUser.password;
-    delete safeUser.presents;
-    safeUser.username ??= user.name.toLowerCase().normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9. ]/g, '').trim().replace(/\s+/g, '.');
+    safeUser.username ??= toUsername(user.name);
     return safeUser;
 }
 
-function toClientGift(gift, userId) {
+function toClientGift(gift, userId, isAdmin) {
     return {
         id: gift.id,
         name: gift.gift,
         likes: gift.likedBy.length,
         liked: gift.likedBy.includes(userId),
-        canDelete: gift.addedBy === userId || Boolean(findUser(userId)?.isAdmin),
+        canDelete: gift.addedBy === userId || Boolean(isAdmin),
     };
 }
 
-export function authenticate(username, password) {
-    const value = String(username ?? '').trim().toLowerCase();
-    const user = people.find((person) => (
-        person.name.toLowerCase() === value || person.username?.toLowerCase() === value
-    ) && person.password === password);
+async function usernameTaken(username, exceptId) {
+    const filter = { username: username.trim() };
+    if (exceptId !== undefined) filter.id = { $ne: exceptId };
+    return Boolean(await members.findOne(filter, { collation: CI, projection: { _id: 1 } }));
+}
+
+export async function authenticate(username, password) {
+    const value = String(username ?? '').trim();
+    if (!value || typeof password !== 'string') throw new ServiceError(401, 'Name oder Passwort ist falsch.');
+    const user = await members.findOne(
+        { $or: [{ name: value }, { username: value }], password },
+        { collation: CI },
+    );
     if (!user) throw new ServiceError(401, 'Name oder Passwort ist falsch.');
     return publicUser(user);
 }
 
-export function listMembers() {
-    return people.map(publicUser);
+export async function listMembers() {
+    const all = await members.find({}, hidden).sort({ id: 1 }).toArray();
+    return all.map(publicUser);
 }
 
-export function createMember({ name, username, email, password } = {}) {
+export async function createMember({ name, username, email, password } = {}) {
     if (![name, username, email, password].every((value) => typeof value === 'string' && value.trim())) {
         throw new ServiceError(400, 'Alle Felder sind erforderlich.');
     }
-    const normalizedUsername = username.trim().toLowerCase();
-    if (people.some((person) => publicUser(person).username.toLowerCase() === normalizedUsername)) {
+    if (await usernameTaken(username)) {
         throw new ServiceError(409, 'Dieser Benutzername wird bereits verwendet.');
     }
-    if (people.some((person) => person.name.toLowerCase() === name.trim().toLowerCase())) {
+    if (await members.findOne({ name: name.trim() }, { collation: CI, projection: { _id: 1 } })) {
         throw new ServiceError(409, 'Dieser Name wird bereits verwendet.');
     }
     const user = {
-        id: Math.max(0, ...people.map((person) => person.id)) + 1,
+        id: await nextId('members'),
         name: name.trim(), username: username.trim(), email: email.trim(),
-        birthday: '', avatar: 47, password: password.trim(), presents: [],
+        birthday: '', avatar: 47, password: password.trim(),
     };
-    people.push(user);
+    try {
+        await members.insertOne(user);
+    } catch (error) {
+        if (error.code === 11000) throw new ServiceError(409, 'Dieser Benutzername wird bereits verwendet.');
+        throw error;
+    }
     return publicUser(user);
 }
 
-export function updateMember(id, { name, username, birthday } = {}) {
-    const user = findUser(id);
+export async function updateMember(id, { name, username, birthday } = {}) {
+    const user = await findUser(id);
     if (!user) throw new ServiceError(404, 'Mitglied nicht gefunden.');
-    if (username && people.some((person) => person.id !== user.id
-        && publicUser(person).username.toLowerCase() === username.trim().toLowerCase())) {
+    if (typeof username === 'string' && username.trim() && await usernameTaken(username, user.id)) {
         throw new ServiceError(409, 'Dieser Benutzername wird bereits verwendet.');
     }
-    if (typeof name === 'string') user.name = name.trim();
-    if (typeof username === 'string') user.username = username.trim();
-    if (typeof birthday === 'string') user.birthday = birthday.trim();
-    return publicUser(user);
+    const $set = {};
+    if (typeof name === 'string' && name.trim()) $set.name = name.trim();
+    if (typeof username === 'string' && username.trim()) $set.username = username.trim();
+    if (typeof birthday === 'string') $set.birthday = birthday.trim();
+    if (!Object.keys($set).length) return publicUser(user);
+    const updated = await members.findOneAndUpdate({ id: user.id }, { $set }, { returnDocument: 'after', ...hidden });
+    return publicUser(updated);
 }
 
-export function deleteMember(id) {
-    const index = people.findIndex((person) => person.id === Number(id));
-    if (index < 0) throw new ServiceError(404, 'Mitglied nicht gefunden.');
-    if (people[index].isAdmin) throw new ServiceError(400, 'Der Admin kann nicht entfernt werden.');
-    people.splice(index, 1);
-}
-
-export function updateProfile(id, { displayName, birthday, avatar, noGos, notes } = {}) {
-    const user = findUser(id);
+export async function deleteMember(id) {
+    const user = await findUser(id);
     if (!user) throw new ServiceError(404, 'Mitglied nicht gefunden.');
-    if (typeof displayName === 'string' && displayName.trim()) user.name = displayName.trim();
-    if (typeof birthday === 'string') user.birthday = birthday.trim();
-    if (typeof avatar === 'string') user.profileAvatar = avatar;
-    if (Array.isArray(noGos)) user.noGos = noGos;
-    if (typeof notes === 'string') user.notes = notes;
-    return publicUser(user);
+    if (user.isAdmin) throw new ServiceError(400, 'Der Admin kann nicht entfernt werden.');
+    await members.deleteOne({ id: user.id });
+    // Geschenkideen für dieses Mitglied entfernen und seine Likes zurücknehmen
+    await gifts.deleteMany({ personId: user.id });
+    await gifts.updateMany({ likedBy: user.id }, { $pull: { likedBy: user.id } });
 }
 
-export function changePassword(id, { currentPassword, newPassword } = {}) {
-    const user = findUser(id);
+export async function updateProfile(id, { displayName, birthday, avatar, noGos, notes } = {}) {
+    const user = await findUser(id);
+    if (!user) throw new ServiceError(404, 'Mitglied nicht gefunden.');
+    const $set = {};
+    if (typeof displayName === 'string' && displayName.trim()) $set.name = displayName.trim();
+    if (typeof birthday === 'string') $set.birthday = birthday.trim();
+    if (typeof avatar === 'string') $set.profileAvatar = avatar;
+    if (Array.isArray(noGos)) $set.noGos = noGos;
+    if (typeof notes === 'string') $set.notes = notes;
+    if (!Object.keys($set).length) return publicUser(user);
+    const updated = await members.findOneAndUpdate({ id: user.id }, { $set }, { returnDocument: 'after', ...hidden });
+    return publicUser(updated);
+}
+
+export async function changePassword(id, { currentPassword, newPassword } = {}) {
+    const user = await findUser(id);
     if (!user) throw new ServiceError(404, 'Mitglied nicht gefunden.');
     if (user.password !== currentPassword) throw new ServiceError(400, 'Das aktuelle Passwort ist falsch.');
     if (typeof newPassword !== 'string' || newPassword.length < 8) {
         throw new ServiceError(400, 'Das neue Passwort muss mindestens 8 Zeichen lang sein.');
     }
-    user.password = newPassword;
+    await members.updateOne({ id: user.id }, { $set: { password: newPassword } });
     return { ok: true };
 }
 
-export function listBirthdayPeople(userId) {
-    return people.map((person) => ({
+export async function listBirthdayPeople(userId) {
+    const currentId = Number(userId);
+    const [allMembers, allGifts, currentUser] = await Promise.all([
+        members.find({}, hidden).sort({ id: 1 }).toArray(),
+        gifts.find({}, hidden).sort({ id: 1 }).toArray(),
+        findUser(currentId),
+    ]);
+    const giftsByPerson = new Map();
+    for (const gift of allGifts) {
+        if (!giftsByPerson.has(gift.personId)) giftsByPerson.set(gift.personId, []);
+        giftsByPerson.get(gift.personId).push(toClientGift(gift, currentId, currentUser?.isAdmin));
+    }
+    return allMembers.map((person) => ({
         ...publicUser(person),
-        presents: (person.presents ?? []).map((gift) => toClientGift(gift, Number(userId))),
+        presents: giftsByPerson.get(person.id) ?? [],
     }));
 }
 
-export function addGift(personId, userId, name) {
-    const user = findUser(userId);
+export async function addGift(personId, userId, name) {
+    const user = await findUser(userId);
     if (!user) throw new ServiceError(401, 'Unbekannter User');
     const giftName = String(name ?? '').trim();
     if (!giftName) throw new ServiceError(400, 'Name fehlt');
     if (giftName.length > 80) throw new ServiceError(400, 'Name zu lang (max. 80 Zeichen)');
-    const person = findUser(personId);
+    const person = await findUser(personId);
     if (!person) throw new ServiceError(404, 'Person nicht gefunden');
-    const gift = { id: nextGiftId++, gift: giftName, likedBy: [], addedBy: user.id };
-    person.presents.push(gift);
-    return toClientGift(gift, user.id);
+    const gift = {
+        id: await nextId('gifts'),
+        personId: person.id,
+        gift: giftName,
+        likedBy: [],
+        addedBy: user.id,
+        createdAt: new Date(),
+    };
+    await gifts.insertOne(gift);
+    return toClientGift(gift, user.id, user.isAdmin);
 }
 
-export function deleteGift(personId, giftId, userId) {
-    const user = findUser(userId);
+export async function deleteGift(personId, giftId, userId) {
+    const user = await findUser(userId);
     if (!user) throw new ServiceError(401, 'Unbekannter User');
-    const person = findUser(personId);
+    const person = await findUser(personId);
     if (!person) throw new ServiceError(404, 'Person nicht gefunden');
-    const index = person.presents.findIndex((gift) => gift.id === Number(giftId));
-    if (index < 0) throw new ServiceError(404, 'Geschenk nicht gefunden');
-    const gift = person.presents[index];
+    const gift = await gifts.findOne({ id: Number(giftId), personId: person.id });
+    if (!gift) throw new ServiceError(404, 'Geschenk nicht gefunden');
     if (gift.addedBy !== user.id && !user.isAdmin) {
         throw new ServiceError(403, 'Nur der Ersteller oder Admin darf löschen');
     }
-    person.presents.splice(index, 1);
+    await gifts.deleteOne({ _id: gift._id });
 }
 
-export function toggleGiftLike(personId, giftId, userId) {
-    const user = findUser(userId);
+export async function toggleGiftLike(personId, giftId, userId) {
+    const user = await findUser(userId);
     if (!user) throw new ServiceError(401, 'Unbekannter User');
-    const person = findUser(personId);
+    const person = await findUser(personId);
     if (!person) throw new ServiceError(404, 'Person nicht gefunden');
-    const gift = person.presents.find((item) => item.id === Number(giftId));
+    const filter = { id: Number(giftId), personId: person.id };
+    const gift = await gifts.findOne(filter);
     if (!gift) throw new ServiceError(404, 'Geschenk nicht gefunden');
-    const index = gift.likedBy.indexOf(user.id);
-    if (index < 0) gift.likedBy.push(user.id);
-    else gift.likedBy.splice(index, 1);
-    return { liked: index < 0, likes: gift.likedBy.length };
+    const liked = !gift.likedBy.includes(user.id);
+    const updated = await gifts.findOneAndUpdate(
+        filter,
+        liked ? { $addToSet: { likedBy: user.id } } : { $pull: { likedBy: user.id } },
+        { returnDocument: 'after' },
+    );
+    return { liked, likes: updated.likedBy.length };
 }
