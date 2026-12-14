@@ -1,3 +1,4 @@
+import { API_URL } from '../api.js'
 import {useEffect, useState} from 'react'
 import PreferencesCard from './PreferencesCard.jsx'
 import ProfileCard from './ProfileCard.jsx'
@@ -25,7 +26,7 @@ function MySettings({account, zugang, onZugangChange}) {
     const [status, setStatus] = useState('')
 
     useEffect(() => {
-        fetch(`/api/members?userId=${account.id}`).then((res) => res.json()).then((members) => {
+        fetch(`${API_URL}/api/members?userId=${account.id}`).then((res) => res.json()).then((members) => {
             const user = members.find((member) => member.id === account.id)
             if (user) { const value = createInitialSettings(user); setSettings(value); setSavedSettings(value) }
         }).catch(() => setStatus('Profil konnte nicht geladen werden.'))
@@ -38,7 +39,7 @@ function MySettings({account, zugang, onZugangChange}) {
     async function saveSettings() {
         const monthNames = { January: 'Januar', February: 'Februar', March: 'Maerz', April: 'April', May: 'Mai', June: 'Juni', July: 'Juli', August: 'August', September: 'September', October: 'Oktober', November: 'November', December: 'Dezember' }
         const payload = { ...settings, birthday: `${settings.day}. ${monthNames[settings.month] ?? 'Juni'}` }
-        const response = await fetch(`/api/members/${account.id}/profile`, { method: 'PATCH', headers: authHeaders(zugang), body: JSON.stringify(payload) })
+        const response = await fetch(`${API_URL}/api/members/${account.id}/profile`, { method: 'PATCH', headers: authHeaders(zugang), body: JSON.stringify(payload) })
         const result = await response.json()
         if (!response.ok) { setStatus(result.error ?? 'Speichern fehlgeschlagen.'); return }
         setSavedSettings({...settings, noGos: [...settings.noGos]}); setStatus('Changes saved.')

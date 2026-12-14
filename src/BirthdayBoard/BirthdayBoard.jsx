@@ -1,3 +1,4 @@
+import { API_URL } from '../api.js'
 import { useEffect, useState } from 'react'
 import PersonCard from './PersonCard.jsx'
 import { MONTHS } from '../FixData/months.js'
@@ -25,7 +26,7 @@ function BirthdayBoard({ account, zugang }) {
 
   useEffect(() => {
     if (!currentUserId) return
-    fetch(`/geschenkIdee/?userId=${currentUserId}`)
+    fetch(`${API_URL}/geschenkIdee/?userId=${currentUserId}`)
         .then((res) => { if (!res.ok) throw new Error('Laden fehlgeschlagen'); return res.json() })
         .then(setPeopleData)
         .catch((err) => console.error('Laden fehlgeschlagen', err))

@@ -1,3 +1,4 @@
+import { API_URL } from './api.js'
 import { useEffect, useState } from 'react'
 import './App.css'
 import BirthdayBoard from './BirthdayBoard/BirthdayBoard.jsx'
@@ -38,7 +39,7 @@ function App() {
   useEffect(() => {
     if (!zugang || account) return
     let abgebrochen = false
-    fetch('/api/login', { method: 'POST', headers: { Authorization: zugang } })
+    fetch(API_URL + '/api/login', { method: 'POST', headers: { Authorization: zugang } })
       .then(async (response) => {
         if (abgebrochen) return
         if (!response.ok) {
@@ -67,7 +68,7 @@ function App() {
     }
     const neuerZugang = erstelleZugang(name, password)
     try {
-      const response = await fetch('/api/login', {
+      const response = await fetch(API_URL + '/api/login', {
         method: 'POST',
         headers: { Authorization: neuerZugang },
       })

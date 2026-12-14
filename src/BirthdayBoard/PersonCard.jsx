@@ -1,3 +1,4 @@
+import { API_URL } from '../api.js'
 import { useState } from 'react'
 import GiftPlans from './GiftPlans.jsx'
 import { authHeaders } from '../zugang.js'
@@ -5,7 +6,7 @@ import { authHeaders } from '../zugang.js'
 function PersonCard({ person, zugang }) {
   const [gifts, setGifts] = useState(person.presents ?? [])
   const [isGiftPlansOpen, setIsGiftPlansOpen] = useState(false)
-  const base = `/geschenkIdee/${person.id}/presents`
+  const base = `${API_URL}/geschenkIdee/${person.id}/presents`
 
   async function addGift(giftName) {
     const name = giftName.trim()

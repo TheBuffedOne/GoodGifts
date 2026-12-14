@@ -1,3 +1,4 @@
+import { API_URL } from '../api.js'
 import { useState } from 'react'
 import { authHeaders, benutzerAusZugang, erstelleZugang } from '../zugang.js'
 
@@ -30,7 +31,7 @@ function ChangePasswordCard({ userId, zugang, onZugangChange }) {
         if (Object.keys(validationErrors).length > 0) return
 
         try {
-            const response = await fetch(`/api/members/${userId}/password`, {
+            const response = await fetch(`${API_URL}/api/members/${userId}/password`, {
                 method: 'PATCH', headers: authHeaders(zugang),
                 body: JSON.stringify({ currentPassword: form.current, newPassword: form.next }),
             })

@@ -1,4 +1,5 @@
 import express from 'express';
+import cors from 'cors';
 import {
     ServiceError,
     authenticate,
@@ -15,7 +16,12 @@ import {
 } from './service.js';
 import { initDb, client } from './db.js';
 
+// Konfiguration über Umgebungsvariablen, bisherige Werte als Standard
+const port = process.env.PORT || 3001;
+const origin = process.env.CORS_ORIGIN || 'http://localhost:5173';
+
 const app = express();
+app.use(cors({ origin }));
 app.use(express.json());
 
 // Middleware für HTTP-Basic-Authentifizierung.
@@ -103,8 +109,8 @@ app.use((error, _req, res, next) => {
 
 try {
     await initDb();
-    app.listen(3001, () => {
-        console.log('Server läuft unter http://localhost:3001');
+    app.listen(port, () => {
+        console.log(`Server läuft auf Port ${port}`);
     });
 } catch (error) {
     console.error('MongoDB-Verbindung fehlgeschlagen:', error.message);
