@@ -47,11 +47,16 @@ const giftSchema = {
 
 async function ensureCollection(name, schema) {
     const exists = await db.listCollections({ name }, { nameOnly: true }).hasNext();
-    if (exists) {
-        await db.command({ collMod: name, validator: { $jsonSchema: schema }, validationLevel: 'moderate' });
-    } else {
-        await db.createCollection(name, { validator: { $jsonSchema: schema }, validationLevel: 'moderate' });
+    if (!exists) {
+        try {
+            await db.createCollection(name, { validator: { $jsonSchema: schema }, validationLevel: 'moderate' });
+            return;
+        } catch (error) {
+            // Mehrere API-Instanzen starten gleichzeitig: eine andere war schneller (NamespaceExists)
+            if (error.code !== 48) throw error;
+        }
     }
+    await db.command({ collMod: name, validator: { $jsonSchema: schema }, validationLevel: 'moderate' });
 }
 
 export async function nextId(name) {
@@ -76,7 +81,13 @@ async function seed() {
         delete doc.presents;
         return doc;
     });
-    await members.insertMany(memberDocs);
+    try {
+        await members.insertMany(memberDocs);
+    } catch (error) {
+        // Eine andere API-Instanz hat die Startdaten bereits angelegt (Duplicate Key)
+        if (error.code === 11000) return;
+        throw error;
+    }
 
     let giftId = 0;
     const giftDocs = people.flatMap((person) => (person.presents ?? []).map((present) => ({

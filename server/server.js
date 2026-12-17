@@ -24,6 +24,12 @@ const app = express();
 app.use(cors({ origin }));
 app.use(express.json());
 
+// Eine Ausgabe je Anfrage, um die Verteilung durch den Load Balancer zu beobachten
+app.use((req, res, next) => {
+    console.log(`${req.method} ${req.url}`);
+    next();
+});
+
 // Middleware für HTTP-Basic-Authentifizierung.
 // Der Client sendet "Authorization: Basic <base64(benutzer:passwort)>".
 // Die Zugangsdaten werden gegen die Mitglieder in der Datenbank geprüft.
